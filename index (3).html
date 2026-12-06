@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Society</title>
+<style>
+    html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: #000;
+        overflow: hidden;
+    }
+    body {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+    }
+    canvas {
+        display: block;
+        filter: contrast(1.5) brightness(1.2);
+    }
+</style>
+</head>
+<body>
+<canvas id="portrait"></canvas>
+
+<script>
+(function () {
+    'use strict';
+
+    const canvas = document.getElementById('portrait');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+
+    const fontSize = 8;
+    const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@#$%&*+=-/\\|<>[]{}()".split('');
+    const TITLE = 'Musiciant';
+    const SUBTITLE = 'I SEE YOU...';
+    const SOCIETY = 'Society';
+    const CONTACTS = [
+        'Telegram - muslciants.t.me',
+        'Discord - sk3dguard.',
+        'Project - adpsvoboda.t.me / discord.gg/svoboda'
+    ];
+
+    const MONO = 'Consolas, Menlo, Monaco, "DejaVu Sans Mono", "Courier New", monospace';
+    const MONSTER_TONE = 'rgb(238,238,255)';
+    const MONSTER_TONE_SOFT = 'rgb(225,228,250)';
+
+    let cols = 0, rows = 0, time = 0;
+    let titleCells = [];
+    let subtitleCells = [];
+
+    // Рисует слово на off-screen канвасе и возвращает клетки сетки,
+    // попавшие в его буквы.
+    function buildWordCells(text, fontScale, centerY) {
+        const cells = [];
+        const w = cols * fontSize;
+        const h = rows * fontSize;
+        if (w <= 0 || h <= 0) return cells;
+
+        const off = document.createElement('canvas');
+        off.width = w;
+        off.height = h;
+        const octx = off.getContext('2d');
+        octx.fillStyle = 'black';
+        octx.fillRect(0, 0, w, h);
+        octx.fillStyle = 'white';
+        octx.textAlign = 'center';
+        octx.textBaseline = 'middle';
+
+        let fs = Math.floor(h * fontScale);
+        if (fs < 6) fs = 6;
+        octx.font = 'bold ' + fs + 'px monospace';
+
+        const maxW = w * 0.9;
+        const m = octx.measureText(text);
+        if (m.width > maxW && m.width > 0) {
+            fs = Math.floor(fs * maxW / m.width);
+            if (fs < 6) fs = 6;
+            octx.font = 'bold ' + fs + 'px monospace';
+        }
+        octx.fillText(text, w / 2, centerY);
+
+        const data = octx.getImageData(0, 0, w, h).data;
+        for (let y = 0; y < rows; y++) {
+            for (let x = 0; x < cols; x++) {
+                const px = Math.floor((x + 0.5) * fontSize);
+                const py = Math.floor((y + 0.5) * fontSize);
+                if (px >= w || py >= h) continue;
+                const idx = (py * w + px) * 4;
+                if (data[idx] > 100) cells.push({ x: x, y: y });
+            }
+        }
+        return cells;
+    }
+
+    function buildTitleCells() {
+        const h = rows * fontSize;
+        titleCells = buildWordCells(TITLE, 0.11, h / 2);
+        subtitleCells = buildWordCells(SUBTITLE, 0.035, h / 2 + h * 0.09);
+    }
+
+    function setupGrid() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        cols = Math.floor(canvas.width / fontSize);
+        rows = Math.floor(canvas.height / fontSize);
+        buildTitleCells();
+    }
+
+    function getFaceIntensity(x, y) {
+        const nx = (x / cols) * 2 - 1;
+        const ny = (y / rows) * 2 - 1;
+        const cx = nx;
+        const cy = ny + 0.1;
+        const head = 1 - Math.sqrt(cx * cx * 1.5 + cy * cy * 1.2);
+        const eyeL = Math.sqrt((cx + 0.3) * (cx + 0.3) + (cy - 0.1) * (cy - 0.1));
+        const eyeR = Math.sqrt((cx - 0.3) * (cx - 0.3) + (cy - 0.1) * (cy - 0.1));
+        const wave = Math.sin(nx * 10 + time) * Math.cos(ny * 10 - time) * 0.15;
+        let intensity = head + wave;
+        if (eyeL < 0.2 || eyeR < 0.2) intensity = 0.1;
+        return Math.max(0, Math.min(1, intensity));
+    }
+
+    function monsterColor(intensity) {
+        const brightness = Math.floor(80 + intensity * 175);
+        const blueTint = Math.floor(intensity * 50);
+        return 'rgb(' + brightness + ',' + brightness + ',' + Math.min(255, brightness + blueTint) + ')';
+    }
+
+    function drawSocietyPanel() {
+        const w = canvas.width;
+        const h = canvas.height;
+        const padX = Math.round(w * 0.05);
+        const padY = Math.max(4, Math.round(h * 0.008));
+
+        let longestLine = 1;
+        for (let i = 0; i < CONTACTS.length; i++) {
+            if (CONTACTS[i].length > longestLine) longestLine = CONTACTS[i].length;
+        }
+        const headerFs = Math.max(16, Math.min(26, Math.floor(h * 0.026)));
+
+        const textMaxW = w - padX * 2;
+        const maxContactFsW = Math.floor(textMaxW / (longestLine * 0.6));
+        const contactFs = Math.max(9, Math.min(
+            Math.floor(h * 0.016),
+            maxContactFsW,
+            17
+        ));
+
+        const lineH = Math.round(contactFs * 1.7);
+        const headerH = Math.round(headerFs * 1.4);
+        const textPanelH = padY + headerH + CONTACTS.length * lineH + padY;
+        const panelY = h - textPanelH;
+
+        // Тень вместо подложки
+        ctx.shadowColor = 'rgba(0,0,0,0.9)';
+        ctx.shadowBlur = 6;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 1;
+
+        ctx.font = 'bold ' + headerFs + 'px ' + MONO;
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(SOCIETY, padX, panelY + padY);
+
+        ctx.font = contactFs + 'px ' + MONO;
+        ctx.fillStyle = MONSTER_TONE_SOFT;
+        let y = panelY + padY + headerH;
+        for (let i = 0; i < CONTACTS.length; i++) {
+            ctx.fillText(CONTACTS[i], padX, y);
+            y += lineH;
+        }
+
+        ctx.shadowColor = 'transparent';
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetY = 0;
+    }
+
+    function draw() {
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.font = fontSize + 'px monospace';
+        ctx.textBaseline = 'top';
+
+        // Монстрик
+        for (let y = 0; y < rows; y++) {
+            for (let x = 0; x < cols; x++) {
+                const intensity = getFaceIntensity(x, y);
+                if (intensity > 0.1) {
+                    const ch = chars[Math.floor(Math.random() * chars.length)];
+                    ctx.fillStyle = monsterColor(intensity);
+                    ctx.fillText(ch, x * fontSize, y * fontSize);
+                }
+            }
+        }
+
+        // Musiciant
+        ctx.fillStyle = '#ffffff';
+        for (let i = 0; i < titleCells.length; i++) {
+            const cell = titleCells[i];
+            const ch = chars[Math.floor(Math.random() * chars.length)];
+            ctx.fillText(ch, cell.x * fontSize, cell.y * fontSize);
+        }
+
+        // I SEE YOU...
+        ctx.fillStyle = MONSTER_TONE;
+        for (let i = 0; i < subtitleCells.length; i++) {
+            const cell = subtitleCells[i];
+            const ch = chars[Math.floor(Math.random() * chars.length)];
+            ctx.fillText(ch, cell.x * fontSize, cell.y * fontSize);
+        }
+
+        // Society + контакты снизу
+        drawSocietyPanel();
+
+        time += 0.05;
+        requestAnimationFrame(draw);
+    }
+
+    // Инициализация
+    setupGrid();
+    draw();
+
+    window.addEventListener('resize', function () {
+        setupGrid();
+    });
+})();
+</script>
+</body>
+</html>
